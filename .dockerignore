@@ -5,6 +5,7 @@ build-server
 data
 **/.env*
 !**/.env.example
+deploy/preview/
 test-results
 playwright-report
 .playwright-mcp

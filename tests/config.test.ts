@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { get } from "node:http";
 import { serverConfig } from "../server/config.js";
 import { createApp } from "../server/app.js";
 import { ReviewStore } from "../server/store.js";
@@ -48,6 +49,30 @@ describe("deployment configuration", () => {
         method: "POST", url: "/api/reviews", payload: {},
         headers: { host: "pai.example.com", origin: "https://pai.example.com", "sec-fetch-site": "same-origin" },
       })).statusCode).toBe(200);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+  it("supports internal HTTP health checks with the actual public Host header", async () => {
+    const db = new ReviewStore(":memory:");
+    const evaluator: Evaluator = {
+      mode: "self", model: null,
+      async evaluate() { throw new Error("Self mode must not evaluate"); },
+    };
+    const app = createApp(db, evaluator, { origin: "https://pai.example.com" });
+    try {
+      await app.listen({ port: 0, host: "127.0.0.1" });
+      const address = app.server.address();
+      if (!address || typeof address === "string") throw new Error("Expected a TCP address");
+      const status = await new Promise<number | undefined>((resolve, reject) => {
+        const request = get(`http://127.0.0.1:${address.port}/api/health`, {
+          headers: { host: "pai.example.com" },
+        }, (response) => { response.resume(); resolve(response.statusCode); });
+        request.on("error", reject);
+        request.setTimeout(3000, () => request.destroy(new Error("Health check timed out")));
+      });
+      expect(status).toBe(200);
     } finally {
       await app.close();
       db.close();

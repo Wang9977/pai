@@ -20,5 +20,5 @@ COPY --from=build /app/dist ./dist
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-    CMD node -e "fetch('http://127.0.0.1:3000/api/health', {headers: {host: new URL(process.env.PAI_PUBLIC_ORIGIN).host}}).then(r => process.exit(r.ok ? 0 : 1)).catch(e => {console.error(e.message); process.exit(1)})"
+    CMD node -e "const q=require('node:http').get('http://127.0.0.1:3000/api/health',{headers:{host:new URL(process.env.PAI_PUBLIC_ORIGIN).host}},r=>{r.resume();process.exit(r.statusCode===200?0:1)});q.setTimeout(3000,()=>q.destroy(new Error('Health check timed out')));q.on('error',e=>{console.error(e.message);process.exit(1)})"
 CMD ["node", "server/index.js", "--production"]

@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:deploy": "docker build -t pai-deploy-check:local . && node scripts/verify-deployment.mjs",
+    "preview:deploy": "docker build -t pai-deploy-check:local . && node --env-file-if-exists=.env scripts/deploy-preview.mjs",
     "test:e2e": "playwright test",
     "start": "node --env-file-if-exists=.env --import tsx server/index.ts --production"
   },
@@ -25,6 +26,7 @@
     "zod": "^4.3.6"
   },
   "devDependencies": {
+    "bcryptjs": "3.0.3",
     "@playwright/test": "^1.58.2",
     "@types/node": "^24.0.0",
     "@types/react": "^19.0.0",

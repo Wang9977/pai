@@ -53,6 +53,21 @@ docker compose --env-file deploy/.env -f deploy/compose.yaml logs --tail=100
 
 这套方案不依赖 GitHub Pages。Pages 单独部署只能提供静态前端，不能运行 Pi 接口或 SQLite；没有后端目标时不能声称完整应用已公网部署。
 
+### 无服务器账号时：临时公网预览
+
+可以通过 Cloudflare Quick Tunnel 分享完整应用，不需要 Cloudflare 账号或自有域名。需要本机 Docker 和 `cloudflared`（使用官方安装方式）；可以通过 `PAI_CLOUDFLARED` 指定已安装的可执行文件。
+
+```sh
+npm ci --ignore-scripts --include=dev
+npm run preview:deploy
+```
+
+启动脚本会生成随机登录密码，用 Caddy 保护页面与所有接口；只有实际 HTTPS 公网健康检查及 HTTP→HTTPS 重定向检查通过后才输出地址。隧道服务失败或限流会明确报错，不输出虚假的已上线状态。
+
+地址、用户名和密码仅保存在忽略提交的 `deploy/preview/access.json` 中，目录权限为 700、文件权限为 600，不上传 GitHub。首次启动会通过 SQLite 备份机制迁移本地复习记录；之后复用带项目标签的 `pai-preview-data` volume，停止预览不会删除记录。模型配置仍来自本机 `.env`，没有密钥时明确使用自评模式。
+
+**这不是永久云部署**：电脑、Docker 和启动进程必须持续运行；免费隧道没有生产可用性保证，重启会得到新域名。前台运行时用 Ctrl+C 停止；由助手后台启动的预览可要求助手停止。仅本机回环地址开放代理端口，后端不直接暴露。代理强制要求 HTTPS 的转发标识，HTTP 访问先重定向，不直接挑战登录密码。不要删除数据库 volume，也不要分享登录信息。当前应用不依赖 SSE，兼容 Quick Tunnel 的限制。
+
 ## 两种评价方式
 
 ### 自评模式：无密钥也能运行
