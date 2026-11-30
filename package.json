@@ -7,8 +7,10 @@
   "scripts": {
     "dev": "node --env-file-if-exists=.env --import tsx server/index.ts",
     "build": "npm run typecheck && vite build",
+    "build:server": "tsc --project tsconfig.server.json",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:deploy": "docker build -t pai-deploy-check:local . && node scripts/verify-deployment.mjs",
     "test:e2e": "playwright test",
     "start": "node --env-file-if-exists=.env --import tsx server/index.ts --production"
   },

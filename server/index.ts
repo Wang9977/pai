@@ -5,15 +5,15 @@ import fastifyStatic from "@fastify/static";
 import { createApp } from "./app.js";
 import { createEvaluator } from "./evaluator.js";
 import { ReviewStore } from "./store.js";
+import { serverConfig } from "./config.js";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const dataDir = resolve(process.env.PAI_DATA_DIR ?? resolve(root, "data"));
-const port = Number(process.env.PORT ?? 3000);
-if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("PORT 必须是 1-65535 的整数");
+const { port, host, origin } = serverConfig(process.env);
 const evaluator = await createEvaluator(process.env);
 mkdirSync(dataDir, { recursive: true });
 const store = new ReviewStore(resolve(dataDir, "pai.sqlite"));
-const app = createApp(store, evaluator, { logger: true });
+const app = createApp(store, evaluator, { logger: true, origin });
 const production = process.argv.includes("--production");
 
 if (production) {
@@ -48,5 +48,5 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     });
   });
 }
-await app.listen({ port, host: "127.0.0.1" });
-app.log.info(`PAI ready: http://127.0.0.1:${port} (${evaluator.mode === "ai" ? evaluator.model : "自评模式"})`);
+await app.listen({ port, host });
+app.log.info(`PAI ready: ${origin ?? `http://127.0.0.1:${port}`} (${evaluator.mode === "ai" ? evaluator.model : "自评模式"})`);

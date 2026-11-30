@@ -1,7 +1,9 @@
 node_modules/
 dist/
+build-server/
 data/
 .env
+deploy/.env
 playwright-report/
 test-results/
 .playwright-mcp/

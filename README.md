@@ -22,6 +22,37 @@ npm start
 
 默认仅监听 `127.0.0.1`，不提供公网账号认证，不要直接暴露给互联网。
 
+## 服务器部署：Docker + HTTPS + 登录保护
+
+生产部署采用前后端同域名：Caddy 提供 HTTPS 和整站 HTTP Basic 登录保护，Node 服务只在 Docker 内部网络暴露，SQLite 保存在命名 volume 中。镜像内运行编译后的 JavaScript，不依赖 `tsx` 或开发依赖。
+
+需要一台已授权访问的 VPS、Docker Compose，以及解析到该 VPS 的域名；服务器开放 TCP 80/443。首次 HTTPS 证书申请需要域名解析生效。下面的配置不会自动创建服务器或设置 DNS。
+
+1. 在服务器克隆本仓库。
+2. 复制 `deploy/.env.example` 为 `deploy/.env`，设置 `PAI_DOMAIN` 和登录用户。
+3. 执行 `docker run --rm -it caddy:2-alpine caddy hash-password`，交互输入自己的密码；把生成的 bcrypt 哈希用单引号包裹后写入 `PAI_LOGIN_PASSWORD_HASH`。不要使用示例密码或提交密钥。
+4. 若需要 AI 评价，在 `deploy/.env` 配置三项 `PAI_*` 模型变量；否则明确使用自评模式。
+5. 启动：
+
+```sh
+docker compose --env-file deploy/.env -f deploy/compose.yaml up --build -d
+docker compose --env-file deploy/.env -f deploy/compose.yaml ps
+docker compose --env-file deploy/.env -f deploy/compose.yaml logs --tail=100
+```
+
+访问 `https://你的域名`，浏览器会先要求输入登录用户名和密码。未经登录不能访问页面或 API。不要给 `app` 服务额外添加宿主机端口映射，否则会绕过代理登录保护。
+
+- SQLite 在 `pai_pai-data` volume 的 `/var/lib/pai/pai.sqlite` 中，重建容器或更新镜像不会删除记录。
+- Caddy 的证书和配置也使用持久化 volume。
+- 更新时拉取代码，再执行相同的 `up --build -d` 命令。
+- 停止时使用相同前缀执行 `down`，**不要执行 `down -v`**，它会删除数据库和证书 volume。
+- 登录保护用于个人单账号部署；不提供独立用户账号、角色或按用户隔离的数据。使用强密码。AI 评价仍有运行轮数、并发与超时限制。
+- Basic 登录保护依赖 HTTPS。除本地验证外不要使用 HTTP；不要复用其他账号的密码。
+
+`HOST` 默认 `127.0.0.1`。设置 `HOST=0.0.0.0` 时必须配置 `PAI_PUBLIC_ORIGIN`，用于严格校验 API 的 Host/Origin。该来源配置不是鉴权，不能代替 Caddy 登录保护。
+
+这套方案不依赖 GitHub Pages。Pages 单独部署只能提供静态前端，不能运行 Pi 接口或 SQLite；没有后端目标时不能声称完整应用已公网部署。
+
 ## 两种评价方式
 
 ### 自评模式：无密钥也能运行
@@ -68,11 +99,16 @@ AI 评分是辅助意见，不是权威测评。本 MVP 尚不支持修改已保
 npm run typecheck
 npm test
 npm run build
+npm run build:server
 npx playwright install chromium
 npm run test:e2e
+# 可选：需要 Docker，占用本机 3110 端口，只创建并清理独立测试容器/volume
+npm run test:deploy
 ```
 
 单元/API 测试覆盖三方向闭环、排期阈值、禁止提前泄露答案、幂等、并发、错误处理和数据库重开恢复。Pi 集成测试通过 SDK 官方本地 Faux Provider 执行真实会话和工具循环，不需要密钥、不发送网络请求。浏览器测试覆盖答题、刷新恢复、自评、历史与移动端布局；使用独立测试数据库。
+
+容器测试使用明确的测试专用密码，验证未登录拒绝访问、错误来源拒绝访问、前端/API 可用、非 root 且不依赖开发包的运行环境，以及重建容器后 SQLite 记录与排期仍存在。测试通过不代表公网域名或 TLS 证书已部署。
 
 ## 结构
 

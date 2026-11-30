@@ -1,0 +1,13 @@
+.git
+node_modules
+dist
+build-server
+data
+**/.env*
+!**/.env.example
+test-results
+playwright-report
+.playwright-mcp
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm

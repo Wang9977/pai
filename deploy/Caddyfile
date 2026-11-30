@@ -1,0 +1,6 @@
+{$PAI_DOMAIN} {
+    basic_auth {
+        {$PAI_LOGIN_USER} {$PAI_LOGIN_PASSWORD_HASH}
+    }
+    reverse_proxy app:3000
+}
