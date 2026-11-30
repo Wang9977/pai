@@ -15,9 +15,12 @@ const logFile = join(stateDir, "tunnel.log");
 const volume = "pai-preview-data";
 const label = "io.pai.preview.project";
 const image = "pai-deploy-check:local";
-const password = randomBytes(24).toString("base64url");
-const authorization = `Basic ${Buffer.from(`pai:${password}`).toString("base64")}`;
-const docker = (...args) => execFileSync("docker", args, { encoding: "utf8" }).trim();
+let password = randomBytes(24).toString("base64url");
+let passwordHash;
+const docker = (...args) => execFileSync("docker", args, {
+  encoding: "utf8",
+  env: { ...process.env, ...(passwordHash ? { PAI_LOGIN_USER: "pai", PAI_LOGIN_PASSWORD_HASH: passwordHash } : {}) },
+}).trim();
 let tunnel;
 let network;
 let app;
@@ -51,7 +54,7 @@ async function waitHealth(url, extraHeaders = {}) {
   for (let attempt = 0; Date.now() < deadline; attempt++) {
     if (tunnel.exitCode !== null || stopping) throw new Error(`Tunnel exited before the application became ready; details are in ${logFile}`);
     try {
-      const headers = { authorization, ...extraHeaders };
+      const headers = { ...extraHeaders };
       let health;
       if (extraHeaders.host) {
         health = await localHealth(url, headers);
@@ -83,6 +86,14 @@ try {
   if (existsSync(accessFile)) {
     const previous = JSON.parse(readFileSync(accessFile, "utf8"));
     if (previous.project !== root) throw new Error("Preview state belongs to a different project");
+    if (previous.username !== "pai" || typeof previous.password !== "string" || previous.password.length < 16
+      || Buffer.byteLength(previous.password) > 72) {
+      throw new Error("Preview login information is invalid; refusing to replace existing credentials");
+    }
+    password = previous.password;
+    if (typeof previous.passwordHash === "string" && bcrypt.compareSync(password, previous.passwordHash)) {
+      passwordHash = previous.passwordHash;
+    }
     if (previous.status === "running") {
       if (!Number.isSafeInteger(previous.launcherPid) || previous.launcherPid < 1) throw new Error("Invalid preview process state");
       try {
@@ -123,6 +134,7 @@ try {
   mkdirSync(tunnelHome, { recursive: true, mode: 0o700 });
   const tunnelEnv = { ...process.env, HOME: tunnelHome };
   delete tunnelEnv.PAI_API_KEY;
+  delete tunnelEnv.PAI_LOGIN_PASSWORD_HASH;
   const command = process.env.PAI_CLOUDFLARED || "cloudflared";
   const args = [
     "tunnel", "--url", "http://127.0.0.1:3110", "--protocol", "auto", "--no-autoupdate",
@@ -170,15 +182,16 @@ try {
     clearTimeout(timer);
   }
   network = docker("network", "create", "--label", `${label}=${root}`, `pai-preview-${randomUUID().slice(0, 8)}`);
+  passwordHash ??= bcrypt.hashSync(password, 12);
   app = docker("run", "-d", "--label", `${label}=${root}`, "--network", network, "--network-alias", "app",
     "-e", `PAI_PUBLIC_ORIGIN=${url}`, "-e", "PAI_PROVIDER", "-e", "PAI_MODEL", "-e", "PAI_API_KEY",
+    "-e", "PAI_LOGIN_USER", "-e", "PAI_LOGIN_PASSWORD_HASH",
     "-v", `${volume}:/var/lib/pai`, image);
-  const hash = bcrypt.hashSync(password, 12);
   proxy = docker("run", "-d", "--label", `${label}=${root}`, "--network", network,
-    "-p", "127.0.0.1:3110:3110", "-e", `PAI_LOGIN_PASSWORD_HASH=${hash}`,
+    "-p", "127.0.0.1:3110:3110",
     "-v", `${join(root, "deploy", "preview.Caddyfile")}:/etc/caddy/Caddyfile:ro`, "caddy:2-alpine");
   access = {
-    project: root, url, username: "pai", password, mode: null, provider: "cloudflare", status: "starting",
+    project: root, url, username: "pai", password, passwordHash, mode: null, provider: "cloudflare", status: "starting",
     createdAt: new Date().toISOString(), launcherPid: process.pid, tunnelPid: tunnel.pid,
     app, proxy, network, volume,
   };
@@ -190,11 +203,21 @@ try {
     throw new Error("The public endpoint does not safely redirect HTTP to HTTPS");
   }
   const anonymous = await fetch(`${url}/api/dashboard`, { signal: AbortSignal.timeout(15000) });
-  if (anonymous.status !== 401) throw new Error("Public API is not protected by authentication");
-  const dashboard = await fetch(`${url}/api/dashboard`, { headers: { authorization }, signal: AbortSignal.timeout(15000) });
+  if (anonymous.status !== 401 || anonymous.headers.get("www-authenticate")) throw new Error("Public API must deny access without native browser challenges");
+  const login = await fetch(`${url}/api/auth/login`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: "pai", password }),
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!login.ok) throw new Error(`Public login failed (${login.status})`);
+  const sessionCookie = login.headers.get("set-cookie");
+  if (!sessionCookie?.includes("HttpOnly") || !sessionCookie.includes("Secure")) throw new Error("Public login did not issue a secure session cookie");
+  const cookie = sessionCookie.split(";")[0];
+  const dashboard = await fetch(`${url}/api/dashboard`, { headers: { cookie }, signal: AbortSignal.timeout(15000) });
   if (!dashboard.ok) throw new Error(`Public dashboard returned HTTP ${dashboard.status}`);
   const data = await dashboard.json();
   if (data.stats?.totalTopics !== 12) throw new Error("Public application did not return the expected topic catalog");
+  const logout = await fetch(`${url}/api/auth/logout`, { method: "POST", headers: { cookie }, signal: AbortSignal.timeout(15000) });
+  if (logout.status !== 204) throw new Error("Public logout failed");
   access.mode = health.mode;
   access.status = "running";
   saveAccess();

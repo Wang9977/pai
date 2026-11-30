@@ -9,6 +9,12 @@ export const domainLabels: Record<Domain, string> = {
 };
 export const modeSchema = z.enum(["self", "ai"]);
 export type ReviewMode = z.infer<typeof modeSchema>;
+export const SESSION_MAX_AGE_SECONDS = 7 * 24 * 60 * 60;
+export interface AuthStatus {
+  required: boolean;
+  authenticated: boolean;
+  username: string | null;
+}
 export const ratingSchema = z.union([z.literal(0), z.literal(1), z.literal(2)]);
 export type Rating = z.infer<typeof ratingSchema>;
 export const ratingLabels: Record<Rating, string> = {

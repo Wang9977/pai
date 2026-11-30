@@ -6,14 +6,16 @@ import { createApp } from "./app.js";
 import { createEvaluator } from "./evaluator.js";
 import { ReviewStore } from "./store.js";
 import { serverConfig } from "./config.js";
+import { authConfig } from "./auth.js";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const dataDir = resolve(process.env.PAI_DATA_DIR ?? resolve(root, "data"));
 const { port, host, origin } = serverConfig(process.env);
+const auth = authConfig(process.env);
 const evaluator = await createEvaluator(process.env);
 mkdirSync(dataDir, { recursive: true });
 const store = new ReviewStore(resolve(dataDir, "pai.sqlite"));
-const app = createApp(store, evaluator, { logger: true, origin });
+const app = createApp(store, evaluator, { logger: true, origin, auth });
 const production = process.argv.includes("--production");
 
 if (production) {

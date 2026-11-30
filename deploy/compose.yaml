@@ -10,6 +10,8 @@ services:
       PORT: 3000
       PAI_PUBLIC_ORIGIN: https://${PAI_DOMAIN:?Set PAI_DOMAIN to your domain}
       PAI_DATA_DIR: /var/lib/pai
+      PAI_LOGIN_USER: ${PAI_LOGIN_USER:-pai}
+      PAI_LOGIN_PASSWORD_HASH: ${PAI_LOGIN_PASSWORD_HASH:?Set a login password hash}
       PAI_PROVIDER: ${PAI_PROVIDER:-}
       PAI_MODEL: ${PAI_MODEL:-}
       PAI_API_KEY: ${PAI_API_KEY:-}
@@ -26,8 +28,6 @@ services:
         condition: service_healthy
     environment:
       PAI_DOMAIN: ${PAI_DOMAIN:?Set PAI_DOMAIN to your domain}
-      PAI_LOGIN_USER: ${PAI_LOGIN_USER:-pai}
-      PAI_LOGIN_PASSWORD_HASH: ${PAI_LOGIN_PASSWORD_HASH:?Set a Caddy password hash}
     ports:
       - "80:80"
       - "443:443"

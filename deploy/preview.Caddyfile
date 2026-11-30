@@ -1,8 +1,5 @@
 :3110 {
     @needs_tls not header X-Forwarded-Proto https
     redir @needs_tls https://{host}{uri} 308
-    basic_auth {
-        pai {$PAI_LOGIN_PASSWORD_HASH}
-    }
     reverse_proxy app:3000
 }

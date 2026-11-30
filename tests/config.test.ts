@@ -10,11 +10,15 @@ describe("deployment configuration", () => {
     expect(serverConfig({})).toEqual({ port: 3000, host: "127.0.0.1", origin: undefined });
   });
   it("normalizes a public origin without weakening the allowed host", () => {
-    expect(serverConfig({ HOST: "0.0.0.0", PAI_PUBLIC_ORIGIN: "https://pai.example.com/" }))
+    expect(serverConfig({ HOST: "0.0.0.0", PAI_PUBLIC_ORIGIN: "https://pai.example.com/", PAI_LOGIN_PASSWORD_HASH: "test-hash" }))
       .toEqual({ port: 3000, host: "0.0.0.0", origin: "https://pai.example.com" });
   });
   it("requires an explicit origin for external binding", () => {
     expect(() => serverConfig({ HOST: "0.0.0.0" })).toThrow("PAI_PUBLIC_ORIGIN");
+  });
+  it("requires login protection for public origins, including a loopback reverse proxy", () => {
+    expect(() => serverConfig({ HOST: "0.0.0.0", PAI_PUBLIC_ORIGIN: "https://pai.example.com" })).toThrow("PAI_LOGIN_PASSWORD_HASH");
+    expect(() => serverConfig({ PAI_PUBLIC_ORIGIN: "https://pai.example.com" })).toThrow("PAI_LOGIN_PASSWORD_HASH");
   });
   it.each([
     "invalid", "ftp://pai.example.com", "https://pai.example.com/path",

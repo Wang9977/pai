@@ -20,11 +20,11 @@ npm run build
 npm start
 ```
 
-默认仅监听 `127.0.0.1`，不提供公网账号认证，不要直接暴露给互联网。
+默认仅监听 `127.0.0.1`，未配置登录变量时保持匿名本地模式。公网部署必须使用下面的 HTTPS 和站内登录配置。
 
 ## 服务器部署：Docker + HTTPS + 登录保护
 
-生产部署采用前后端同域名：Caddy 提供 HTTPS 和整站 HTTP Basic 登录保护，Node 服务只在 Docker 内部网络暴露，SQLite 保存在命名 volume 中。镜像内运行编译后的 JavaScript，不依赖 `tsx` 或开发依赖。
+生产部署采用前后端同域名：Caddy 提供 HTTPS，Node 提供站内登录和 Cookie 会话，Node 服务只在 Docker 内部网络暴露，SQLite 保存在命名 volume 中。镜像内运行编译后的 JavaScript，不依赖 `tsx` 或开发依赖。
 
 需要一台已授权访问的 VPS、Docker Compose，以及解析到该 VPS 的域名；服务器开放 TCP 80/443。首次 HTTPS 证书申请需要域名解析生效。下面的配置不会自动创建服务器或设置 DNS。
 
@@ -40,16 +40,17 @@ docker compose --env-file deploy/.env -f deploy/compose.yaml ps
 docker compose --env-file deploy/.env -f deploy/compose.yaml logs --tail=100
 ```
 
-访问 `https://你的域名`，浏览器会先要求输入登录用户名和密码。未经登录不能访问页面或 API。不要给 `app` 服务额外添加宿主机端口映射，否则会绕过代理登录保护。
+访问 `https://你的域名` 会显示站内登录页，而不是浏览器原生认证弹窗。登录成功后保持 7 天，刷新和请求 API 不需要再次输入密码。错误密码会显示明确提示。未经登录不能访问复习数据；登录页和静态资源可公开加载。不要给 `app` 服务额外添加宿主机端口映射，否则会绕过 HTTPS 保护。
 
 - SQLite 在 `pai_pai-data` volume 的 `/var/lib/pai/pai.sqlite` 中，重建容器或更新镜像不会删除记录。
 - Caddy 的证书和配置也使用持久化 volume。
 - 更新时拉取代码，再执行相同的 `up --build -d` 命令。
 - 停止时使用相同前缀执行 `down`，**不要执行 `down -v`**，它会删除数据库和证书 volume。
 - 登录保护用于个人单账号部署；不提供独立用户账号、角色或按用户隔离的数据。使用强密码。AI 评价仍有运行轮数、并发与超时限制。
-- Basic 登录保护依赖 HTTPS。除本地验证外不要使用 HTTP；不要复用其他账号的密码。
+- 会话是随机令牌，数据库只保存令牌哈希；Cookie 为 HttpOnly、SameSite=Lax，公网 HTTPS 使用 Secure 和 `__Host-` 前缀。会话随 SQLite 持久化，退出登录会撤销当前会话，修改登录配置会使旧会话失效。密码不保存在浏览器 localStorage/sessionStorage 中。
+- 每分钟最多尝试登录 20 次。Cookie 登录依赖 HTTPS，除本地验证外不要使用 HTTP；不要复用其他账号的密码。
 
-`HOST` 默认 `127.0.0.1`。设置 `HOST=0.0.0.0` 时必须配置 `PAI_PUBLIC_ORIGIN`，用于严格校验 API 的 Host/Origin。该来源配置不是鉴权，不能代替 Caddy 登录保护。
+`HOST` 默认 `127.0.0.1`。设置 `HOST=0.0.0.0` 时必须配置 `PAI_PUBLIC_ORIGIN` 和 `PAI_LOGIN_PASSWORD_HASH`。配置公网来源时即使绑定回环地址也需要登录保护。该来源配置用于校验 API 的 Host/Origin，不代替身份认证。本地未配置登录变量时保持原有匿名复习模式。
 
 这套方案不依赖 GitHub Pages。Pages 单独部署只能提供静态前端，不能运行 Pi 接口或 SQLite；没有后端目标时不能声称完整应用已公网部署。
 
@@ -62,7 +63,7 @@ npm ci --ignore-scripts --include=dev
 npm run preview:deploy
 ```
 
-启动脚本会生成随机登录密码，用 Caddy 保护页面与所有接口；只有实际 HTTPS 公网健康检查及 HTTP→HTTPS 重定向检查通过后才输出地址。隧道服务失败或限流会明确报错，不输出虚假的已上线状态。
+首次启动脚本会生成随机登录密码，后续重启保留已有密码。登录页使用 Cookie 会话保护复习接口，不触发浏览器原生认证弹窗。只有实际 HTTPS、HTTP→HTTPS 重定向及站内登录检查通过后才输出地址。隧道服务失败或限流会明确报错，不输出虚假的已上线状态。
 
 地址、用户名和密码仅保存在忽略提交的 `deploy/preview/access.json` 中，目录权限为 700、文件权限为 600，不上传 GitHub。首次启动会通过 SQLite 备份机制迁移本地复习记录；之后复用带项目标签的 `pai-preview-data` volume，停止预览不会删除记录。模型配置仍来自本机 `.env`，没有密钥时明确使用自评模式。
 
@@ -117,13 +118,13 @@ npm run build
 npm run build:server
 npx playwright install chromium
 npm run test:e2e
-# 可选：需要 Docker，占用本机 3110 端口，只创建并清理独立测试容器/volume
+# 可选：需要 Docker，占用本机 3112 端口，只创建并清理独立测试容器/volume
 npm run test:deploy
 ```
 
 单元/API 测试覆盖三方向闭环、排期阈值、禁止提前泄露答案、幂等、并发、错误处理和数据库重开恢复。Pi 集成测试通过 SDK 官方本地 Faux Provider 执行真实会话和工具循环，不需要密钥、不发送网络请求。浏览器测试覆盖答题、刷新恢复、自评、历史与移动端布局；使用独立测试数据库。
 
-容器测试使用明确的测试专用密码，验证未登录拒绝访问、错误来源拒绝访问、前端/API 可用、非 root 且不依赖开发包的运行环境，以及重建容器后 SQLite 记录与排期仍存在。测试通过不代表公网域名或 TLS 证书已部署。
+容器测试使用明确的测试专用密码，验证站内登录无原生弹窗、错误来源拒绝访问、非 root 且不依赖开发包的运行环境，以及重建容器后 SQLite 记录、排期与登录会话仍存在。测试通过不代表公网域名或 TLS 证书已部署。
 
 ## 结构
 

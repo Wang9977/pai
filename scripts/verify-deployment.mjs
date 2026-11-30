@@ -3,11 +3,13 @@ import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
+import bcrypt from "bcryptjs";
 
 const suffix = randomUUID().slice(0, 8);
-const origin = "http://localhost:3110";
-const authorization = `Basic ${Buffer.from("pai:pai-deployment-test-only").toString("base64")}`;
-const headers = { authorization, "Content-Type": "application/json" };
+const origin = "http://localhost:3112";
+const password = "pai-deployment-test-only";
+const hash = bcrypt.hashSync(password, 4);
+const headers = { "Content-Type": "application/json", cookie: "" };
 const docker = (...args) => execFileSync("docker", args, { encoding: "utf8" }).trim();
 let network;
 let volume;
@@ -41,25 +43,36 @@ async function request(path, body) {
 
 function startApp() {
   return docker("run", "-d", "--network", network, "--network-alias", "app",
-    "-e", `PAI_PUBLIC_ORIGIN=${origin}`, "-v", `${volume}:/var/lib/pai`, "pai-deploy-check:local");
+    "-e", `PAI_PUBLIC_ORIGIN=${origin}`, "-e", "PAI_LOGIN_USER=pai", "-e", `PAI_LOGIN_PASSWORD_HASH=${hash}`,
+    "-v", `${volume}:/var/lib/pai`, "pai-deploy-check:local");
 }
 
 try {
   network = docker("network", "create", `pai-verify-${suffix}`);
   volume = docker("volume", "create", `pai-verify-${suffix}`);
   app = startApp();
-  const hash = docker("run", "--rm", "caddy:2-alpine", "caddy", "hash-password", "--plaintext", "pai-deployment-test-only");
   const config = fileURLToPath(new URL("../deploy/Caddyfile", import.meta.url));
   proxy = docker("run", "-d", "--network", network,
-    "-p", "127.0.0.1:3110:3110",
-    "-e", `PAI_DOMAIN=${origin}`, "-e", "PAI_LOGIN_USER=pai", "-e", `PAI_LOGIN_PASSWORD_HASH=${hash}`,
+    "-p", "127.0.0.1:3112:3112",
+    "-e", `PAI_DOMAIN=${origin}`,
     "-v", `${config}:/etc/caddy/Caddyfile:ro`, "caddy:2-alpine");
   await ready();
-  assert.equal((await fetch(origin)).status, 401, "The page must require authentication");
-  assert.equal((await fetch(`${origin}/api/dashboard`)).status, 401, "The API must require authentication");
-  assert.equal((await fetch(`${origin}/api/dashboard`, {
-    headers: { authorization: `Basic ${Buffer.from("pai:incorrect-test-password").toString("base64")}` },
-  })).status, 401, "Invalid passwords must be rejected");
+  assert.equal((await fetch(origin)).status, 200, "The app must show its own login page");
+  const anonymous = await fetch(`${origin}/api/dashboard`);
+  assert.equal(anonymous.status, 401, "The API must require authentication");
+  assert.equal(anonymous.headers.get("www-authenticate"), null, "Native browser login dialogs must not be triggered");
+  const wrong = await fetch(`${origin}/api/auth/login`, {
+    method: "POST", headers, body: JSON.stringify({ username: "pai", password: "incorrect-test-password" }),
+  });
+  assert.equal(wrong.status, 401);
+  assert.equal(wrong.headers.get("www-authenticate"), null);
+  const login = await fetch(`${origin}/api/auth/login`, {
+    method: "POST", headers, body: JSON.stringify({ username: "pai", password }),
+  });
+  assert.equal(login.status, 200);
+  const cookie = login.headers.get("set-cookie");
+  assert.ok(cookie?.includes("HttpOnly"));
+  headers.cookie = cookie.split(";")[0];
   assert.equal((await fetch(`${origin}/api/dashboard`, {
     headers: { ...headers, origin: "https://untrusted.example" },
   })).status, 403, "Unexpected origins must be rejected");
@@ -91,11 +104,14 @@ try {
   app = startApp();
   await ready();
   const restored = await request("/dashboard");
+  assert.equal((await request("/auth/session")).authenticated, true, "Login must survive container recreation");
   assert.equal(restored.stats.completedReviews, 1, "Records must survive container recreation");
   assert.equal(restored.reviews[0].id, review.id);
   assert.equal(restored.reviews[0].answer, completed.answer);
   assert.equal(restored.reviews[0].nextReviewAt, completed.nextReviewAt);
-  console.log("Deployment smoke test passed: login protection, frontend/API, non-root compiled runtime and SQLite persistence.");
+  assert.equal((await fetch(`${origin}/api/auth/logout`, { method: "POST", headers: { cookie: headers.cookie } })).status, 204);
+  assert.equal((await fetch(`${origin}/api/dashboard`, { headers })).status, 401, "Logout must revoke the previous cookie");
+  console.log("Deployment smoke test passed: cookie login without native dialogs, non-root runtime and persisted data/sessions.");
 } finally {
   let cleanupFailed = false;
   for (const args of [

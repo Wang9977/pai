@@ -21,5 +21,10 @@ export function serverConfig(env: NodeJS.ProcessEnv) {
   if (host === "0.0.0.0" && !origin) {
     throw new Error("对外监听需要配置 PAI_PUBLIC_ORIGIN；必须通过有登录保护的反向代理访问，不能直接暴露接口");
   }
+  const publicHost = origin ? new URL(origin).hostname : null;
+  if ((host === "0.0.0.0" || (publicHost && !["localhost", "127.0.0.1"].includes(publicHost)))
+    && !env.PAI_LOGIN_PASSWORD_HASH?.trim()) {
+    throw new Error("对外监听需要配置 PAI_LOGIN_PASSWORD_HASH，以启用站内登录保护");
+  }
   return { port, host, origin };
 }

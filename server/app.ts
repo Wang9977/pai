@@ -1,16 +1,20 @@
 import Fastify from "fastify";
+import cookie from "@fastify/cookie";
 import { ZodError } from "zod";
 import { answerSchema, selfRatingSchema, startSchema } from "../shared/contracts.js";
 import type { Evaluator } from "./evaluator.js";
 import { AppError } from "./errors.js";
 import type { ReviewStore } from "./store.js";
+import { registerAuth, type AuthConfig } from "./auth.js";
 
-export function createApp(store: ReviewStore, evaluator: Evaluator, options: { logger?: boolean; origin?: string } = {}) {
+export function createApp(store: ReviewStore, evaluator: Evaluator, options: { logger?: boolean; origin?: string; auth?: AuthConfig } = {}) {
   const app = Fastify({ logger: options.logger ?? false, bodyLimit: 80_000 });
   const evaluating = new Set<string>();
+  app.register(cookie);
+  registerAuth(app, store, options.auth, options.origin);
 
   app.addHook("onRequest", async (request, reply) => {
-    if (!request.url.startsWith("/api/")) return;
+    if (!(request.routeOptions.url ?? request.url).startsWith("/api/")) return;
     reply.header("Cache-Control", "no-store");
     const host = request.headers.host;
     const allowedHost = options.origin ? new URL(options.origin).host : null;

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  domainLabels, ratingLabels, type Dashboard, type Domain, type Rating, type Review, type TopicSummary,
+  domainLabels, ratingLabels, type AuthStatus, type Dashboard, type Domain, type Rating, type Review, type TopicSummary,
 } from "../shared/contracts.js";
-import { api } from "./api.js";
+import { api, ApiError } from "./api.js";
+import { Login } from "./Login.js";
 
 type Page = "today" | "topics" | "history";
 const domains: Domain[] = ["frontend", "backend", "agent"];
@@ -17,6 +18,32 @@ function due(topic: TopicSummary) {
 }
 
 export function App() {
+  const [auth, setAuth] = useState<AuthStatus | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  useEffect(() => {
+    let current = true;
+    api<AuthStatus>("/auth/session").then((status) => { if (current) setAuth(status); })
+      .catch((reason: unknown) => { if (current) setError(reason instanceof Error ? reason.message : "登录状态加载失败"); });
+    return () => { current = false; };
+  }, []);
+  function expired() {
+    setNotice("登录已过期，请重新登录。你的复习记录和草稿会保留。");
+    setAuth({ required: true, authenticated: false, username: null });
+  }
+  async function logout() {
+    await api<void>("/auth/logout", { method: "POST" });
+    setNotice("已退出登录");
+    setAuth({ required: true, authenticated: false, username: null });
+  }
+  if (!auth) return <div className="empty-state" role="status">{error
+    ? <><div role="alert">{error}</div><button className="button secondary" onClick={() => location.reload()}>重试</button></>
+    : "正在确认登录状态…"}</div>;
+  if (!auth.authenticated) return <Login notice={notice} onLogin={(status) => { setNotice(null); setAuth(status); }} />;
+  return <ReviewWorkspace onSessionExpired={expired} onLogout={auth.required ? logout : undefined} />;
+}
+
+function ReviewWorkspace({ onSessionExpired, onLogout }: { onSessionExpired: () => void; onLogout?: () => Promise<void> }) {
   const [dashboard, setDashboard] = useState<Dashboard | null>(null);
   const [page, setPage] = useState<Page>("today");
   const [domain, setDomain] = useState<Domain | "all">("all");
@@ -40,7 +67,10 @@ export function App() {
     api<Dashboard>("/dashboard").then((data) => {
       if (current) { setDashboard(data); setReview(data.activeReview); }
     }).catch((reason: unknown) => {
-      if (current) setError(reason instanceof Error ? reason.message : "加载失败");
+      if (current) {
+        if (reason instanceof ApiError && reason.status === 401) onSessionExpired();
+        else setError(reason instanceof Error ? reason.message : "加载失败");
+      }
     });
     return () => { current = false; };
   }, []);
@@ -66,7 +96,8 @@ export function App() {
     setBusy(true);
     setError(null);
     try { await action(); } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "操作失败，请重试");
+      if (reason instanceof ApiError && reason.status === 401) onSessionExpired();
+      else setError(reason instanceof Error ? reason.message : "操作失败，请重试");
     } finally { setBusy(false); }
   }
 
@@ -162,9 +193,9 @@ export function App() {
       <main>
         <header className="topbar">
           <div>我的学习空间 <span>/</span> <strong>{page === "today" ? "今日复习" : page === "topics" ? "知识地图" : "复习记录"}</strong></div>
-          <span className={`mode-badge ${dashboard?.mode === "ai" ? "ai" : ""}`}>
+          <div className="topbar-actions"><span className={`mode-badge ${dashboard?.mode === "ai" ? "ai" : ""}`}>
             <span className="status-dot" />{dashboard?.mode === "ai" ? "Pi AI 评价" : "自评模式"}
-          </span>
+          </span>{onLogout && <button className="text-button" disabled={busy} onClick={() => { void run(onLogout); }}>退出登录</button>}</div>
         </header>
         <div className="content">
           {error && <div className="error-banner" role="alert"><span>{error}</span><button disabled={busy} onClick={synchronize}>重新同步</button></div>}

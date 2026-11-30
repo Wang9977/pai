@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import {
-  assessmentSchema, domainSchema, modeSchema, ratingSchema,
+  assessmentSchema, domainSchema, modeSchema, ratingSchema, SESSION_MAX_AGE_SECONDS,
   type Assessment, type Dashboard, type Domain, type Rating, type Review, type ReviewMode,
 } from "../shared/contracts.js";
 import { getTopic, topics, type Topic } from "./catalog.js";
@@ -53,11 +53,36 @@ export class ReviewStore {
         topic_id TEXT PRIMARY KEY, stage INTEGER NOT NULL, next_review_at TEXT NOT NULL,
         review_count INTEGER NOT NULL, last_rating INTEGER NOT NULL CHECK(last_rating IN (0,1,2))
       );
+      CREATE TABLE IF NOT EXISTS auth_sessions (
+        token_hash TEXT PRIMARY KEY, credential_hash TEXT NOT NULL, expires_at INTEGER NOT NULL
+      );
     `);
     topics.forEach((topic) => topicSchema.parse(topic));
   }
 
   close() { this.db.close(); }
+
+  createAuthSession(tokenHash: string, credentialHash: string) {
+    const now = this.now().getTime();
+    this.db.prepare("DELETE FROM auth_sessions WHERE expires_at <= ?").run(now);
+    this.db.prepare("INSERT INTO auth_sessions (token_hash,credential_hash,expires_at) VALUES (?,?,?)")
+      .run(tokenHash, credentialHash, now + SESSION_MAX_AGE_SECONDS * 1000);
+  }
+
+  hasAuthSession(tokenHash: string, credentialHash: string) {
+    const row = this.db.prepare("SELECT credential_hash,expires_at FROM auth_sessions WHERE token_hash = ?").get(tokenHash);
+    if (!row) return false;
+    const session = z.object({ credential_hash: z.string(), expires_at: z.number().int() }).parse(row);
+    if (session.credential_hash !== credentialHash || session.expires_at <= this.now().getTime()) {
+      this.deleteAuthSession(tokenHash);
+      return false;
+    }
+    return true;
+  }
+
+  deleteAuthSession(tokenHash: string) {
+    this.db.prepare("DELETE FROM auth_sessions WHERE token_hash = ?").run(tokenHash);
+  }
 
   private transaction<T>(fn: () => T): T {
     this.db.exec("BEGIN IMMEDIATE");
