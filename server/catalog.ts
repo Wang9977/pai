@@ -1,4 +1,19 @@
-import type { Domain, Source } from "../shared/contracts.js";
+import { z } from "zod";
+import { domainSchema, type Domain, type Source, type TopicSummary } from "../shared/contracts.js";
+
+export const topicSchema = z.object({
+  id: z.string(), domain: domainSchema, title: z.string(), description: z.string(),
+  tags: z.array(z.string()), level: z.enum(["基础", "进阶"]), question: z.string(),
+  referenceAnswer: z.string(), criteria: z.array(z.string()),
+  sources: z.array(z.object({ id: z.string(), title: z.string(), url: z.url() })),
+});
+
+export function pickReviewTopic(candidates: TopicSummary[], now: string) {
+  return [...candidates].sort((a, b) => {
+    const priority = (item: TopicSummary) => item.nextReviewAt && item.nextReviewAt <= now ? 0 : item.reviewCount === 0 ? 1 : 2;
+    return priority(a) - priority(b) || (a.nextReviewAt ?? "").localeCompare(b.nextReviewAt ?? "") || a.reviewCount - b.reviewCount;
+  })[0];
+}
 
 export interface Topic {
   id: string;

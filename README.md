@@ -22,6 +22,28 @@ npm start
 
 默认仅监听 `127.0.0.1`，未配置登录变量时保持匿名本地模式。公网部署必须使用下面的 HTTPS 和站内登录配置。
 
+## GitHub Pages：无需后端的静态自评版
+
+Pages 部署地址为 `https://wang9977.github.io/pai/`。该构建模式保留三方向知识、答题、自评、错题历史和复习排期，使用浏览器 IndexedDB 保存数据，不调用 Node.js 服务，也不需要本机一直开机。
+
+- Pages 是**静态自评模式**，不提供 Pi AI 评分或服务器登录；正常 `npm run build` / Docker 模式仍保留原有 Pi 服务端能力。
+- 成绩仅保存在当前浏览器/站点来源中，不跨设备同步。清除站点数据或使用无痕模式可能丢失记录。
+- 公开发布的只有知识题库和应用代码，现有服务器数据库、登录密码和模型密钥不会上传到 Pages。服务器上的旧记录保留，不自动迁移到浏览器。
+- 静态题库的参考答案包含在构建产物中，界面在提交前不显示；这不是防作弊考试系统。
+
+仓库管理员先在 **Settings → Pages → Source** 选择 **GitHub Actions**。如果仓库是私有的，需要支持私有仓库 Pages 的订阅；不要为了部署未经确认就改为公开。
+
+`.github/workflows/pages.yml` 在 `main` 推送后自动测试、构建并部署。默认 `GITHUB_TOKEN` 不能代替管理员首次启用 Pages；若未启用，部署步骤会明确失败，需要启用后重新运行工作流。
+
+本地验证：
+
+```sh
+npm run build:pages
+npm run test:pages
+```
+
+`PAI_BUILD_BASE` 控制 Vite 项目路径，Pages 构建默认为 `/pai/`；`VITE_STATIC_MODE=true` 仅在构建时启用浏览器存储适配。该静态构建不要作为现有 Node 服务的前端替换使用。
+
 ## 服务器部署：Docker + HTTPS + 登录保护
 
 生产部署采用前后端同域名：Caddy 提供 HTTPS，Node 提供站内登录和 Cookie 会话，Node 服务只在 Docker 内部网络暴露，SQLite 保存在命名 volume 中。镜像内运行编译后的 JavaScript，不依赖 `tsx` 或开发依赖。

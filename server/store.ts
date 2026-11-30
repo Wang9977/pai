@@ -2,19 +2,12 @@ import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import {
-  assessmentSchema, domainSchema, modeSchema, ratingSchema, SESSION_MAX_AGE_SECONDS,
+  assessmentSchema, modeSchema, ratingSchema, SESSION_MAX_AGE_SECONDS,
   type Assessment, type Dashboard, type Domain, type Rating, type Review, type ReviewMode,
 } from "../shared/contracts.js";
-import { getTopic, topics, type Topic } from "./catalog.js";
+import { getTopic, topics, topicSchema, pickReviewTopic, type Topic } from "./catalog.js";
 import { AppError } from "./errors.js";
-import { schedule } from "./scheduler.js";
-
-const topicSchema = z.object({
-  id: z.string(), domain: domainSchema, title: z.string(), description: z.string(),
-  tags: z.array(z.string()), level: z.enum(["基础", "进阶"]), question: z.string(),
-  referenceAnswer: z.string(), criteria: z.array(z.string()),
-  sources: z.array(z.object({ id: z.string(), title: z.string(), url: z.url() })),
-});
+import { schedule, reviewStreak } from "./scheduler.js";
 const recordSchema = z.object({
   id: z.string(), topic_id: z.string(), topic_json: z.string(), mode: modeSchema,
   status: z.enum(["awaiting_answer", "awaiting_rating", "completed"]),
@@ -27,10 +20,6 @@ const learningSchema = z.object({
   next_review_at: z.string(), review_count: z.number().int(), last_rating: ratingSchema,
 });
 type StoredReview = z.infer<typeof recordSchema>;
-
-function dayKey(date: Date) {
-  return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
-}
 
 export class ReviewStore {
   private readonly db: DatabaseSync;
@@ -138,15 +127,8 @@ export class ReviewStore {
     const counts = z.object({ total: z.number(), correct: z.number() }).parse(
       this.db.prepare("SELECT count(*) AS total, coalesce(sum(rating = 2),0) AS correct FROM reviews WHERE status = 'completed'").get(),
     );
-    const dates = new Set(this.db.prepare("SELECT completed_at FROM reviews WHERE completed_at IS NOT NULL").all()
-      .map((row) => dayKey(new Date(z.string().parse(row.completed_at)))));
-    const cursor = new Date(this.now());
-    if (!dates.has(dayKey(cursor))) cursor.setDate(cursor.getDate() - 1);
-    let streak = 0;
-    while (dates.has(dayKey(cursor))) {
-      streak++;
-      cursor.setDate(cursor.getDate() - 1);
-    }
+    const streak = reviewStreak(this.db.prepare("SELECT completed_at FROM reviews WHERE completed_at IS NOT NULL").all()
+      .map((row) => z.string().parse(row.completed_at)), this.now());
     return {
       mode, model, topics: summaries, reviews: history,
       activeReview: active ? this.present(recordSchema.parse(active)) : null,
@@ -171,11 +153,9 @@ export class ReviewStore {
         (!topicId || item.id === topicId) && (!domain || item.domain === domain));
       if (!candidates.length) throw new AppError(400, "所选方向与知识点不匹配");
       const now = this.now().toISOString();
-      candidates.sort((a, b) => {
-        const priority = (item: typeof a) => item.nextReviewAt && item.nextReviewAt <= now ? 0 : item.reviewCount === 0 ? 1 : 2;
-        return priority(a) - priority(b) || (a.nextReviewAt ?? "").localeCompare(b.nextReviewAt ?? "") || a.reviewCount - b.reviewCount;
-      });
-      const topic = getTopic(candidates[0].id);
+      const selected = pickReviewTopic(candidates, now);
+      if (!selected) throw new Error("Topic selection failed");
+      const topic = getTopic(selected.id);
       if (!topic) throw new Error("Catalog and topic index are inconsistent");
       const id = randomUUID();
       this.db.prepare("INSERT INTO reviews (id,topic_id,topic_json,mode,status,created_at) VALUES (?,?,?,?,?,?)")

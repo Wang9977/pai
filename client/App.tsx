@@ -8,6 +8,7 @@ import { Login } from "./Login.js";
 type Page = "today" | "topics" | "history";
 const domains: Domain[] = ["frontend", "backend", "agent"];
 const ratings: Rating[] = [0, 1, 2];
+const staticMode = import.meta.env.VITE_STATIC_MODE === "true";
 const domainMarks: Record<Domain, string> = { frontend: "</>", backend: "{ }", agent: "✧" };
 
 function dateLabel(value: string) {
@@ -172,7 +173,7 @@ function ReviewWorkspace({ onSessionExpired, onLogout }: { onSessionExpired: () 
   return (
     <div className="app-shell">
       <aside className="sidebar">
-        <a href="/" className="brand" aria-label="PAI 首页"><span className="brand-mark">p.</span><span>PAI<small>PERSONAL LEARNING AGENT</small></span></a>
+        <a href={import.meta.env.BASE_URL} className="brand" aria-label="PAI 首页"><span className="brand-mark">p.</span><span>PAI<small>PERSONAL LEARNING AGENT</small></span></a>
         <div className="nav-label">学习工作台</div>
         <nav aria-label="主导航">
           {([
@@ -187,7 +188,7 @@ function ReviewWorkspace({ onSessionExpired, onLogout }: { onSessionExpired: () 
           ))}
         </nav>
         <div className="sidebar-note"><span className="spark">✦</span><p>不止记住答案，<br />更要理解为什么。</p><small>每天一点，慢慢变强。</small></div>
-        <div className="profile"><span className="avatar">我</span><div>个人学习空间<small><span className="status-dot" />本地优先 · 单人使用</small></div></div>
+        <div className="profile"><span className="avatar">我</span><div>个人学习空间<small><span className="status-dot" />{staticMode ? "静态自评 · 浏览器存储" : "本地优先 · 单人使用"}</small></div></div>
       </aside>
 
       <main>
@@ -252,7 +253,7 @@ function ReviewWorkspace({ onSessionExpired, onLogout }: { onSessionExpired: () 
               <section className="hero">
                 <div><div className="eyebrow">A LITTLE EVERY DAY, A LOT OVER TIME</div><h1>把知识变成<br />真正的<span>掌握。</span></h1><p>前端、后端与 Agent 开发。通过提问、反馈和间隔复习，<br className="desktop-break" />建立属于自己的知识体系。</p>
                   <button className="button primary" disabled={busy} onClick={() => start()}>{dashboard.activeReview ? "继续未完成的复习" : "开始一轮复习"} <span>→</span></button>
-                  <small className="hero-caption">{dashboard.mode === "self" ? "无需密钥即可使用 · 当前为自评模式" : `由 Pi 驱动 · ${dashboard.model}`}</small>
+                  <small className="hero-caption">{staticMode ? "GitHub Pages 静态版 · 数据仅保存在当前浏览器" : dashboard.mode === "self" ? "无需密钥即可使用 · 当前为自评模式" : `由 Pi 驱动 · ${dashboard.model}`}</small>
                 </div>
                 <div className="hero-art" aria-hidden="true"><div className="orbit orbit-one" /><div className="orbit orbit-two" /><div className="art-core">✧</div><span className="art-pill pill-one">&lt;/&gt; 前端</span><span className="art-pill pill-two">{'{ }'} 后端</span><span className="art-pill pill-three">✦ Agent</span><span className="art-caption">CONNECT. RECALL. GROW.</span></div>
               </section>
@@ -294,7 +295,7 @@ function ReviewWorkspace({ onSessionExpired, onLogout }: { onSessionExpired: () 
                 {!dashboard.reviews.length && <div className="card empty-state">还没有复习记录。完成第一题，开始积累你的学习轨迹。</div>}
                 {historyFilter === "weak" && dashboard.reviews.length > 0 && !dashboard.reviews.some((item) => item.rating !== null && item.rating < 2) && <div className="card empty-state">最近的复习记录中没有待巩固项，继续保持。</div>}
               </>}
-              <footer className="footer"><span>PAI · 你的个人知识复习 Agent</span><span>12 个精选知识点 · 数据保存在本机</span></footer>
+              <footer className="footer"><span>PAI · 你的个人知识复习 Agent</span><span>12 个精选知识点 · {staticMode ? "数据保存在当前浏览器，不跨设备同步" : "数据保存在本机"}</span></footer>
             </>}
           </>}
         </div>

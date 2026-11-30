@@ -1,0 +1,33 @@
+import { expect, test } from "@playwright/test";
+
+test("Pages build works under /pai/ and persists reviews with no backend", async ({ page }) => {
+  const apiRequests: string[] = [];
+  const errors: string[] = [];
+  page.on("request", (request) => { if (new URL(request.url()).pathname.startsWith("/api/")) apiRequests.push(request.url()); });
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/pai/");
+  await expect(page.getByText("GitHub Pages 静态版 · 数据仅保存在当前浏览器")).toBeVisible();
+  await expect(page.getByRole("button", { name: "退出登录", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: /知识地图/ }).click();
+  await page.getByRole("textbox", { name: "搜索知识点" }).fill("事件循环与微任务");
+  await page.getByRole("button", { name: "复习 →", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "参考答案", exact: true })).toHaveCount(0);
+  const answer = "A D C B，先同步代码，再执行微任务，最后执行计时器任务。";
+  await page.getByRole("textbox", { name: /你的回答/ }).fill(answer);
+  await page.getByRole("button", { name: "提交并查看参考答案 →" }).click();
+  await expect(page.getByRole("heading", { name: "参考答案", exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("textbox", { name: /你的回答/ })).toHaveValue(answer);
+  await page.getByRole("button", { name: "独立答对", exact: true }).click();
+  await expect(page.getByText("✓ 已记录 · 独立答对")).toBeVisible();
+  await page.reload();
+  await page.getByRole("button", { name: /复习记录/ }).click();
+  await page.getByRole("button", { name: /事件循环与微任务.*个人自评/ }).click();
+  await expect(page.getByRole("textbox", { name: /你的回答/ })).toHaveValue(answer);
+  await page.getByRole("link", { name: "PAI 首页" }).click();
+  await expect(page).toHaveURL(/\/pai\/$/);
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect(apiRequests).toEqual([]);
+  expect(errors).toEqual([]);
+});
